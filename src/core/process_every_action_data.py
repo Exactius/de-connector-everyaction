@@ -375,6 +375,8 @@ async def process_data(request: ProcessRequest):
                     'Date Received': 'date_received',
                     'Amount': 'amount',
                     'Source Code': 'source_code',
+                    'Source Code ID': 'source_code_id',
+                    'Source Code Path': 'source_code_path',
                     'Designation': 'designation',
                     'Payment Method': 'payment_method',
                     'Remaining Amount': 'remaining_amount',
@@ -602,7 +604,11 @@ async def process_data(request: ProcessRequest):
 
                 # Upload the data
                 job_config = bigquery.LoadJobConfig(
-                    write_disposition=write_disposition
+                    write_disposition=write_disposition,
+                    schema_update_options=(
+                        [bigquery.SchemaUpdateOption.ALLOW_FIELD_ADDITION]
+                        if request.write_mode == "append" else None
+                    )
                 )
                 
                 job = client.load_table_from_dataframe(
