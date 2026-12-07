@@ -63,7 +63,7 @@ jobs:
             --image europe-west2-docker.pkg.dev/${{ env.PROJECT_ID }}/ex-ea-email-repo/${{ env.SERVICE_NAME }}:${{ github.sha }} \
             --platform managed \
             --region europe-west2 \
-            --allow-unauthenticated
+            --no-allow-unauthenticated
 
       - name: Verify Deployment
         run: |
@@ -77,4 +77,5 @@ jobs:
             --format 'value(status.url)')
           
           # Check if service is responding
-          curl -f $SERVICE_URL/health || exit 1
+          TOKEN=$(gcloud auth print-identity-token --audiences="$SERVICE_URL")
+          curl -f -H "Authorization: Bearer $TOKEN" $SERVICE_URL/health || exit 1
