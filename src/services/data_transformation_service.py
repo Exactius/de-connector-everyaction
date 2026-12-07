@@ -66,35 +66,6 @@ def normalize_data(df: pd.DataFrame, email_name_search_key: str) -> pd.DataFrame
         # Create a copy to avoid modifying the original
         normalized_df = df.copy()
         
-        # Handle different phone column names
-        phone_columns = [
-            'preferred_phone',
-            'Preferred Phone Number',
-            'Phone Number',
-            'Phone',
-            'Mobile',
-            'Mobile Number',
-            'Cell Phone',
-            'Cell'
-        ]
-        
-        # Find which phone column exists
-        phone_col = None
-        for col in phone_columns:
-            if col in normalized_df.columns:
-                phone_col = col
-                logger.info(f"Found phone column: {phone_col}")
-                break
-        
-        # Create fb_phone column safely
-        if phone_col:
-            normalized_df["fb_phone"] = normalized_df[phone_col]
-            logger.info("Created fb_phone column from existing phone column")
-        else:
-            # If no phone column found, create empty fb_phone column
-            normalized_df["fb_phone"] = ""
-            logger.warning("No phone column found, created empty fb_phone column")
-        
         # Handle different email column names
         email_columns = [
             'preferred_email',
