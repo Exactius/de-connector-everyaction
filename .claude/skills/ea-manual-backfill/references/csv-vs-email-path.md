@@ -17,10 +17,16 @@ Measured on 2026-10-18 (whitestork, 78 389 shared `contribution_id`s):
 | `date_received` | `10/17/2026` (converted with `strftime('%m/%d/%Y')`) | `10/17/2026` | identical; the silver model parses `%m/%d/%Y` |
 | `fb_phone` | absent | present | bronze has the column; CSV rows leave it NULL; silver does not read it |
 | `email_name_search_key` | `direct_upload_<ts>` | the Gmail query | lets you tell the paths apart in bronze |
+| `email` | `''` when empty, else sha256 of `lower().strip()` | sha256 of the raw value, including sha256(`nan`) for empties | ~6.5% of rows differ (2026-12-08: 1 598 empty-vs-sha256(`nan`), ~4 900 case/whitespace); same as `phone`, no join depends on it |
 
-Identical on both paths: `contribution_id`, `vanid`, `date_received`, `email` (hash), `utm_adid`,
-`utm_campaign`, `utm_medium`, `utm_source`, `facebook_adid`, `online_reference_number`, `status`,
-`form_name`, `source_code`, `designation`, `payment_method`.
+Same value on both paths once `NULL`/`''`/`nan` and date zero-padding are normalized: `contribution_id`,
+`vanid`, `date_received`, `utm_adid`, `utm_campaign`, `utm_medium`, `utm_source`, `facebook_adid`,
+`online_reference_number`, `source_code`, `designation`, `payment_method`. `compare_scratch_to_bronze.sh`
+checks these after that normalization.
+
+Real data changes between yesterday's email and today's export also show up: `status` (`Pending → Settled`)
+and a handful of `vanid`s (EA contact merges: the contribution moves to the surviving contact). The script
+tolerates up to `max(50, shared ids / 1000)` `vanid` changes.
 
 ## How the silver model absorbs a manual batch
 
