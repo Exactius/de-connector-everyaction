@@ -67,6 +67,25 @@ PY
 Expect a list with an `app.everyaction.com` URL. `permission-blocked` means the popup was not
 accepted; `DevToolsActivePort not found` means step 1 was not done in the Chrome that is running.
 
+### macOS 27: `Operation not permitted` on `DevToolsActivePort`
+
+macOS 27 blocks other apps from reading Chrome's profile folder, including the harness's
+read of `~/Library/Application Support/Google/Chrome/DevToolsActivePort`, even outside the Claude Code
+sandbox. Every `browser-use` call then ends with `daemon default didn't come up`, and
+`~/.config/browser-harness/tmp/bu-default.log` shows `fatal: [Errno 1] Operation not permitted`.
+`BU_CDP_URL` does not help: Chrome 147+ answers 404 on `/json/version` for the default profile.
+
+Workaround: the operator opens the file (Finder: ⌘⇧G, paste the folder path, open `DevToolsActivePort`
+in TextEdit) and copies its two lines, the port and `/devtools/browser/<id>`. Then pass the full URL
+on every call:
+
+```bash
+export BU_CDP_WS=ws://127.0.0.1:9222/devtools/browser/<id>
+```
+
+The id changes whenever Chrome restarts. Granting the terminal app access to other apps' data in
+System Settings → Privacy & Security also works but needs a terminal restart.
+
 The harness runs Python snippets with helpers pre-imported (`list_tabs`, `goto_url`, `wait_for_load`,
 `js`, `click_at_xy`, `cdp`, `page_info`). The skill's scripts are such snippets, fed on stdin
 (`browser-use < script.py`); parameters come from environment variables.

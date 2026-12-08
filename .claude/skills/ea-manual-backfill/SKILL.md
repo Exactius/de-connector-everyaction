@@ -170,9 +170,10 @@ bash .claude/skills/ea-manual-backfill/scripts/compare_scratch_to_bronze.sh \
 Expect: `rows == CSV rows`, `recovered_rows == malformed lines from step 3`, `skipped_rows == 0`,
 schema equal to bronze except `fb_phone`, and the per-column diff pattern described in
 [csv-vs-email-path.md](references/csv-vs-email-path.md) (`amount`, `form_id`, `time_created`,
-`first_contribution_date` formats; `'nan'` strings for empties; name and phone hashes). A diff on
-`contribution_id`, `date_received`, `vanid`, `email`, `utm_*` or `facebook_adid` is **not** expected
-and means the CSV is not the same report.
+`first_contribution_date` formats; `'nan'` strings for empties; name, phone and email hashes). The script
+normalizes `NULL`/`''`/`'nan'` and date padding on the key columns (`date_received`, `vanid`, `utm_*`,
+`facebook_adid`, `online_reference_number`) and prints `UNEXPECTED` only when they still differ,
+beyond a few `vanid` changes from EA contact merges. Real `UNEXPECTED` output means the CSV is not the same report.
 
 Drop the canary when done: `bq rm -f -t peppy-castle-368715:ex_elt_testing.canary_ea_${PARTNER}_manual`.
 
@@ -209,6 +210,10 @@ With the operator's yes, rerun with `EA_CONFIRM=1`: the script clicks "Schedule"
 Scheduled Templates list and prints the row for the template. Expect
 `Scheduled by <user> on <today> · Next Send Date: <tomorrow> · Daily`.
 
+The schedule ends on December 31, and the saved template filters `Date Received: 1/1/<yy> - 12/31/<yy>`.
+In late December, move the template filter to the new year and recreate the schedule ending December 31 of the new year;
+otherwise no email arrives from January 1.
+
 ### 7. Hand off the dbt run and close
 
 Do not run dbt from this skill. The repo-pinned way is the Airflow DAG: tell the operator to rerun
@@ -230,6 +235,7 @@ next person needs when the schedule dies again.
 
 | Symptom | Cause | What to do |
 | --- | --- | --- |
+| `daemon didn't come up` and the daemon log says `Operation not permitted: …/DevToolsActivePort` | macOS 27 blocks reading Chrome's profile folder | prerequisites.md, section macOS 27: set `BU_CDP_WS` |
 | `browser-use` prints `permission-blocked` or `daemon didn't come up` | Chrome remote debugging not enabled, or the "Allow remote debugging?" popup was not clicked while the command waited | prerequisites.md, section Chrome |
 | `SELECT_COMMITTEE_REQUIRED` | EA login landed on the committee picker | set `EA_COMMITTEE` (the script clicks it) or pick it in Chrome |
 | `LOGIN_REQUIRED` | no EA session in Chrome | run `scripts/ea_login.py` (needs the Secret Manager login JSON) or log in by hand |
