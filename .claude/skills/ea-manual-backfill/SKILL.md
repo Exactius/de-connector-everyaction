@@ -1,6 +1,6 @@
 ---
 name: ea-manual-backfill
-description: Recover a missed EveryAction (EA) daily contribution export for a partner (whitestork by default) end to end, driving the operator's logged-in Chrome with browser-use. Use it whenever the EA email did not arrive, the whitestork_pipeline_daily task extract_ea_contribution failed with "No messages found" / HTTP 404, bronze.every_action_contribution_report is stale, an EA scheduled report shows "Failed", or someone asks to backfill, re-export, re-upload or reschedule the EveryAction contribution report — even if they only say "the EA data is missing" or "whitestork donations are stale". Covers diagnosis, EA export, CSV validation against the previous bronze batch, dry-run in the internal scratch dataset, append to the partner bronze table, post-upload checks, schedule recreation and the dbt hand-off. Do not use it for the email-path service itself (Cloud Run deploys, code changes) or for Scenario B full-history replacement.
+description: Recover a missed EveryAction (EA) daily contribution export for a partner (whitestork by default) end to end, driving the operator's logged-in Chrome with browser-use. Use it whenever the EA email did not arrive, the whitestork_pipeline_daily task extract_ea_contribution failed with "No messages found" / HTTP 404, bronze.every_action_contribution_report is stale, an EA scheduled report shows "Failed", or someone asks to backfill, re-export, re-upload or reschedule the EveryAction contribution report — even if they only say "the EA data is missing" or "whitestork donations are stale". Covers diagnosis, EA export, CSV validation against the previous bronze batch, dry-run in the internal scratch dataset, append to the partner bronze table, post-upload checks, schedule recreation and marking the failed DAG task success so the downstream (dbt, Tableau, Facebook propagation) runs. Do not use it for the email-path service itself (Cloud Run deploys, code changes) or for Scenario B full-history replacement.
 ---
 
 # EA manual backfill (Scenario A of the manual CSV walkthrough)
@@ -12,8 +12,9 @@ retries it and never runs it the next day. Every few weeks someone has to export
 push it into bronze and recreate the schedule. The human runbook stays the reference; this skill makes
 the run reproducible by anyone on the team and adds the checks that the runbook leaves implicit.
 
-The operator (the human running this) keeps two decisions that should not be automated: the go/no-go
-before writing to the partner's BigQuery, and the click on EA's "Schedule" button. Everything else is
+The operator (the human running this) keeps three decisions that should not be automated: the go/no-go
+before writing to the partner's BigQuery, the click on EA's "Schedule" button, and marking the failed
+Airflow task success. Everything else is
 scripted here, including the EA login (credentials in Secret Manager, typed by the script, never
 printed) and the committee selection. Chrome still runs on the operator's machine: this is a runbook
 an agent executes with a human present, not an unattended job.
@@ -47,7 +48,7 @@ an agent executes with a human present, not an unattended job.
 | `EA_RECIPIENTS` | `data.analysis@exacti.us, ian.s@exacti.us, nelson@exacti.us` | `data.analysis@exacti.us` is what the service reads; the rest is courtesy |
 | `EA_LOGIN_SECRET` | `ea-login-whitestork` (project `peppy-castle-368715`) | one secret per partner account, see prerequisites §3b |
 | `DBT_MODEL` | `every_action_contribution_report` in `whitestork_DBT_V2` | the silver model reading the bronze source |
-| `DAG_ID` | `whitestork_pipeline_daily` | the DAG whose dbt tasks the operator reruns at the end |
+| `DAG_ID` | `whitestork_pipeline_daily` | the DAG whose failed extract task step 7 marks success |
 
 The email subject is the contract: the service's Gmail search is
 `subject:"EveryAction Scheduled Report - <EA_TEMPLATE_NAME>"`, and EA builds the subject from the
@@ -55,7 +56,7 @@ schedule's "Schedule Name/Email Subject" field. A typo there silently breaks tom
 
 ## Workflow
 
-Treat the numbered steps as gates: each one prints facts the next one depends on, and three of them
+Treat the numbered steps as gates: each one prints facts the next one depends on, and four of them
 stop for the operator. Run scripts from the repo root with the variables exported in the shell.
 
 ```bash
@@ -214,21 +215,38 @@ The schedule ends on December 31, and the saved template filters `Date Received:
 In late December, move the template filter to the new year and recreate the schedule ending December 31 of the new year;
 otherwise no email arrives from January 1.
 
-### 7. Hand off the dbt run and close
+### 7. Mark the failed DAG task success — operator go required
 
-Do not run dbt from this skill. The repo-pinned way is the Airflow DAG: tell the operator to rerun
-**only the dbt tasks** of `DAG_ID` (rerunning `extract_ea_contribution` would 404 again because the
-email still does not exist). If they prefer a local run, the walkthrough's A3 command applies, with
-a profile that targets `prod_silver` via OAuth.
+The failed `extract_ea_contribution` leaves every downstream task of `DAG_ID` `upstream_failed`: dbt
+silver/gold, and also the recurring-commitment extract, Tableau refreshes, DDA and the Facebook
+FTD/RD propagation. Do not rerun the extract (the email still does not exist, it would 404 again);
+mark it success instead, and Airflow runs the whole downstream:
 
-After the dbt run, confirm silver:
+```bash
+bash .claude/skills/ea-manual-backfill/scripts/mark_dag_recovered.sh "$DAG_ID"
+```
+
+Without `CONFIRM=1` it only prints the latest run, the task's state and the state counts. It stops
+with exit 3 when the task is not `failed` (wrong run, or already recovered). Show that to the operator;
+with their yes, rerun with `CONFIRM=1`. It marks the task success through the Composer Airflow REST API
+(`updateTaskInstancesState`, no downstream). On Airflow 2.10 that already resets the `upstream_failed`
+tasks and puts the run back to `running`; the script then clears any downstream task still failed
+(`clearTaskInstances`, `only_failed`), after a dry run that aborts if the extract itself would be cleared.
+Pass a `dag_run_id` as third argument when the failed run is not the latest one.
+
+Facebook propagation sends that day's conversions to Meta, as a normal day would. If the operator
+already reran dbt by hand, the dbt tasks run once more; harmless.
+
+Wait for the DAG run to reach `success` (about 30 to 60 minutes), then confirm silver.
+
+After the DAG run, confirm silver:
 
 ```bash
 bash .claude/skills/ea-manual-backfill/scripts/silver_status.sh "$BQ_PROJECT" prod_silver "$DBT_MODEL"
 ```
 
-Close with a short written record: dates covered, rows appended, ingestion timestamp, schedule next
-send date, and the link to the EA schedule history (how many `Failed` rows). That record is what the
+Close with a short written record: dates covered, rows appended, ingestion timestamp, DAG run id and
+final state, schedule next send date, and the link to the EA schedule history (how many `Failed` rows). That record is what the
 next person needs when the schedule dies again.
 
 ## Known failure modes
