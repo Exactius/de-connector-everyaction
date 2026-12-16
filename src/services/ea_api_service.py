@@ -41,7 +41,7 @@ class EAApiService:
         while waited < max_wait_seconds:
             status_doc = self.get_job_status(job_id)
             status = status_doc.get("status")
-            log_operation(f"EA bulk import job {job_id} status: {status}")
+            log_operation(f"EA bulk import job {job_id} status: {status}", {"job_id": job_id, "status": status})
             if status in TERMINAL_STATES:
                 return status_doc
             time.sleep(poll_seconds)
