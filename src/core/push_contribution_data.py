@@ -1,5 +1,6 @@
 import datetime
 import io
+import traceback
 import zipfile
 
 import pandas as pd
@@ -117,19 +118,27 @@ def push_contribution_data(request: PushContributionRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to load EA credentials: {e}")
 
-    bq_client = bigquery.Client(project=request.project_id)
-    df = bq_client.query(_build_query(cfg, request.project_id)).to_dataframe()
-    if df.empty:
-        raise HTTPException(status_code=404, detail=f"No rows in {request.project_id}.{cfg['source_table']}")
-    log_operation("EA write: rows read", {"partner": request.partner, "rows": len(df)})
+    try:
+        bq_client = bigquery.Client(project=request.project_id)
+        df = bq_client.query(_build_query(cfg, request.project_id)).to_dataframe()
+        if df.empty:
+            raise HTTPException(status_code=404, detail=f"No rows in {request.project_id}.{cfg['source_table']}")
+        log_operation(f"EA write: {len(df)} rows read for {request.partner}")
 
-    blob_name = f"ea_upload/{request.partner}_{datetime.datetime.utcnow():%Y%m%dT%H%M%S}.zip"
-    source_url = _upload_signed(cfg["gcs_bucket"], blob_name, _zip_csv(df))
+        blob_name = f"ea_upload/{request.partner}_{datetime.datetime.utcnow():%Y%m%dT%H%M%S}.zip"
+        log_operation(f"EA write: uploading {blob_name} and signing URL")
+        source_url = _upload_signed(cfg["gcs_bucket"], blob_name, _zip_csv(df))
+        log_operation(f"EA write: signed URL ready, creating bulk import job for {request.partner}")
 
-    ea = EAApiService(auth_token=auth_token)
-    job_id = ea.create_bulk_import_job(_build_payload(cfg, source_url))
-    log_operation(f"EA bulk import job created: {job_id} ({len(df)} rows, {request.partner})")
-    status_doc = ea.wait_for_completion(job_id)
+        ea = EAApiService(auth_token=auth_token)
+        job_id = ea.create_bulk_import_job(_build_payload(cfg, source_url))
+        log_operation(f"EA bulk import job created: {job_id} ({len(df)} rows, {request.partner})")
+        status_doc = ea.wait_for_completion(job_id)
+    except HTTPException:
+        raise
+    except Exception as e:
+        log_error(f"push_contribution_data failed: {type(e).__name__}: {e}\n{traceback.format_exc()}")
+        raise HTTPException(status_code=500, detail=f"{type(e).__name__}: {e}")
 
     status = status_doc.get("status")
     if status not in ("Completed", "Complete", "CompletedWithErrors"):
