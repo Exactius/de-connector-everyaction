@@ -128,11 +128,14 @@ def push_contribution_data(request: PushContributionRequest):
 
     ea = EAApiService(auth_token=auth_token)
     job_id = ea.create_bulk_import_job(_build_payload(cfg, source_url))
+    log_operation(f"EA bulk import job created: {job_id} ({len(df)} rows, {request.partner})")
     status_doc = ea.wait_for_completion(job_id)
 
     status = status_doc.get("status")
-    if status != "Completed":
+    if status not in ("Completed", "Complete", "CompletedWithErrors"):
         log_error("EA bulk import did not complete", {"job_id": job_id, "status_doc": status_doc})
         raise HTTPException(status_code=502, detail=f"EA bulk import job {job_id} ended as {status}")
+    if status == "CompletedWithErrors":
+        log_operation(f"EA bulk import job {job_id} completed with row-level errors", {"status_doc": status_doc})
 
-    return {"status": "success", "job_id": job_id, "rows": len(df), "ea_status": status}
+    return {"status": "success", "job_id": job_id, "rows": len(df), "ea_status": status, "result_files": status_doc.get("resultFiles")}

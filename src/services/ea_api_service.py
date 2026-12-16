@@ -5,7 +5,7 @@ import httpx
 from ..utils import log_error, log_operation
 
 EA_API_BASE = "https://api.securevan.com/v4"
-TERMINAL_STATES = {"Completed", "Failed", "Error"}
+TERMINAL_STATES = {"Completed", "Complete", "CompletedWithErrors", "Failed"}
 
 
 class EAApiService:
@@ -41,9 +41,10 @@ class EAApiService:
         while waited < max_wait_seconds:
             status_doc = self.get_job_status(job_id)
             status = status_doc.get("status")
-            log_operation("EA bulk import status", {"job_id": job_id, "status": status})
+            log_operation(f"EA bulk import job {job_id} status: {status}")
             if status in TERMINAL_STATES:
                 return status_doc
             time.sleep(poll_seconds)
             waited += poll_seconds
+        log_error(f"EA bulk import job {job_id} not terminal within {max_wait_seconds}s", {"status_doc": status_doc})
         raise TimeoutError(f"EA bulk import job {job_id} did not finish within {max_wait_seconds}s")
