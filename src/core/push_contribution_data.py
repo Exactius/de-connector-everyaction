@@ -133,7 +133,12 @@ def push_contribution_data(request: PushContributionRequest):
         ea = EAApiService(auth_token=auth_token)
         job_id = ea.create_bulk_import_job(_build_payload(cfg, source_url))
         log_operation(f"EA bulk import job created: {job_id}", {"job_id": job_id, "rows": len(df), "partner": request.partner})
-        status_doc = ea.wait_for_completion(job_id)
+        try:
+            status_doc = ea.wait_for_completion(job_id, poll_seconds=20, max_wait_seconds=180)
+        except TimeoutError:
+            log_operation(f"EA bulk import job {job_id} accepted, still processing; EA completes server-side",
+                          {"job_id": job_id, "rows": len(df), "partner": request.partner})
+            return {"status": "accepted", "job_id": job_id, "rows": len(df), "ea_status": "InProgress"}
     except HTTPException:
         raise
     except Exception as e:
